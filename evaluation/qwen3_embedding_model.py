@@ -42,7 +42,6 @@ class TransformersTextEmbedder(torch.nn.Module):
         self.padding_left = padding_left
         self.attn_type = attn_type
         if pooler_type == 'first':
-            assert padding_left is False
             self.pooling = self._pooling_first
         elif pooler_type == 'last':
             self.pooling = self._pooling_last
@@ -51,7 +50,7 @@ class TransformersTextEmbedder(torch.nn.Module):
             self.pooling = self._pooling_mean
         
         else:
-            ValueError(f"Wrong pooler : {self.pooler_type}")
+            raise ValueError(f"Wrong pooler : {self.pooler_type}")
 
 
     def embed(
@@ -102,8 +101,11 @@ class TransformersTextEmbedder(torch.nn.Module):
             return hidden_state[torch.arange(batch_size, device=hidden_state.device), sequence_lengths]
 
     @staticmethod
-    def _pooling_first(hidden_state: torch.Tensor, _) -> torch.Tensor:
-        return hidden_state[:, 0]
+    def _pooling_first(hidden_state: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
+        first_indices = attention_mask.argmax(dim=1)
+        batch_indices = torch.arange(hidden_state.size(0), device=hidden_state.device)
+        pooled_output = hidden_state[batch_indices, first_indices]
+        return pooled_output
 
     @staticmethod
     def _pooling_last_left(hidden_state: torch.Tensor, _) -> torch.Tensor:
