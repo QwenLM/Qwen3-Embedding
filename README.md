@@ -238,14 +238,25 @@ def process_inputs(pairs):
     return inputs
 
 @torch.no_grad()
-def compute_logits(inputs, **kwargs):
-    batch_scores = model(**inputs).logits[:, -1, :]
-    true_vector = batch_scores[:, token_true_id]
-    false_vector = batch_scores[:, token_false_id]
-    batch_scores = torch.stack([false_vector, true_vector], dim=1)
-    batch_scores = torch.nn.functional.log_softmax(batch_scores, dim=1)
-    scores = batch_scores[:, 1].exp().tolist()
-    return scores
+def compute_logits(inputs, return_logits=False, **kwargs):
+    model_inputs = dict(inputs)
+    if (
+        model_inputs.get("position_ids") is None
+        and model_inputs.get("attention_mask") is not None
+        and model_inputs["attention_mask"].ndim == 2
+    ):
+        model_inputs["position_ids"] = (
+            model_inputs["attention_mask"].long().cumsum(dim=-1) - 1
+        ).clamp(min=0)
+    if model_inputs.get("use_cache") is None:
+        model_inputs["use_cache"] = False
+    last_hidden = model.base_model(**model_inputs).last_hidden_state[:, -1, :].float()
+    margin = (last_hidden * diff_head.to(last_hidden.device)).sum(dim=-1)
+    if diff_bias is not None:
+        margin = margin + diff_bias.to(last_hidden.device)
+    if return_logits:
+        return margin.tolist()
+    return torch.sigmoid(margin.double()).tolist()
 
 tokenizer = AutoTokenizer.from_pretrained("Qwen/Qwen3-Reranker-0.6B", padding_side='left')
 model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen3-Reranker-0.6B").eval()
@@ -255,6 +266,19 @@ model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen3-Reranker-0.6B").eval()
 
 token_false_id = tokenizer.convert_tokens_to_ids("no")
 token_true_id = tokenizer.convert_tokens_to_ids("yes")
+output_embeddings = model.get_output_embeddings()
+diff_head = (
+    output_embeddings.weight.detach()[token_true_id].float()
+    - output_embeddings.weight.detach()[token_false_id].float()
+).contiguous()
+diff_bias = (
+    (
+        output_embeddings.bias.detach()[token_true_id].float()
+        - output_embeddings.bias.detach()[token_false_id].float()
+    )
+    if getattr(output_embeddings, "bias", None) is not None
+    else None
+)
 max_length = 8192
 
 prefix = "<|im_start|>system\nJudge whether the Document meets the requirements based on the Query and the Instruct provided. Note that the answer can only be \"yes\" or \"no\".<|im_end|>\n<|im_start|>user\n"
