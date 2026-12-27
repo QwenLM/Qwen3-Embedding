@@ -1,9 +1,10 @@
-import mteb
-from mteb.task_selection import results_to_dataframe
-
-import json
 import os
 import sys
+from pathlib import Path
+from statistics import fmean
+
+import mteb
+from mteb.load_results import TaskResult
 
 path = sys.argv[1]
 results_list = os.listdir(path)
@@ -23,34 +24,34 @@ tasks = get_tasks(names=None, languages=None, benchmark=benchmark)
 names = [t.metadata.name for t in tasks]
 tasks = {name: task for name, task in zip(names, tasks)}
 
-# print('names', names)
 split_tasks = {}
 for task in results_list:
-    if task.split(".json")[0] not in names:
+    name = Path(task).stem
+    if not task.endswith(".json") or name not in tasks:
         continue
-    name = task.split(".json")[0]
-    meta = tasks[name].metadata 
-    with open(os.path.join(path, task)) as f:
-        result = json.load(f)
-    # print('result', result)
-    task_type = meta.type
-    eval_split = list(result['scores'].keys())[0]
-    
-    score = sum([ele['main_score'] for ele in result['scores'][eval_split]]) / len(result['scores'][eval_split])
-    results[name] = round(score * 100, 2)
+    # A result file can cover several splits and languages across benchmarks.
+    result = TaskResult.from_disk(Path(path) / task)
+    selected = result.validate_and_filter_scores(task=tasks[name])
+    if not any(selected.scores.values()):
+        continue
+    task_type = tasks[name].metadata.type
+    score = selected.get_score_fast()
+    results[name] = score
     if task_type not in split_tasks:
         split_tasks[task_type] = []
     split_tasks[task_type].append(score)
 
-final_scores = sum(results.values()) / len(results)
 missed_tasks = [name for name in names if name not in results]
 print('missed tasks', missed_tasks)
+if not results:
+    sys.exit(f"No matching task scores for {benchmark} in {path}")
+final_scores = fmean(results.values()) * 100
 print('final score', len(results), final_scores)
 scores = []
-for task_type in split_tasks:
-    print(task_type, len(split_tasks[task_type]), sum(split_tasks[task_type]) / len(split_tasks[task_type]))
-    score = sum(split_tasks[task_type]) / len(split_tasks[task_type])
+for task_type, task_scores in split_tasks.items():
+    score = fmean(task_scores)
+    print(task_type, len(task_scores), score)
     scores.append(score)
-print('Mean(Type)', sum(scores) / len(scores))
-for name in results:
-    print(name, results[name])
+print('Mean(Type)', fmean(scores))
+for name, score in results.items():
+    print(name, round(score * 100, 2))
