@@ -166,6 +166,7 @@ def run_eval(model, tasks: list, args: EvalArguments, **kwargs):
                     os.environ['HF_DATASETS_OFFLINE'] = "1"
                     result = evaluation.run(
                         model,
+                        encode_kwargs=encode_kwargs.copy(),
                         eval_splits=[split],
                         eval_subsets=[sub_set],
                         top_k=100,
@@ -178,6 +179,7 @@ def run_eval(model, tasks: list, args: EvalArguments, **kwargs):
                         os.environ['HF_DATASETS_OFFLINE'] = "0"
                         result = evaluation.run(
                             model,
+                            encode_kwargs=encode_kwargs.copy(),
                             eval_splits=[split],
                             eval_subsets=[sub_set],
                             top_k=100,

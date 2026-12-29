@@ -103,7 +103,17 @@ class Qwen3RerankerInferenceModel(CrossEncoder):
         convert_to_tensor: bool = False,
         **kwargs
     ) -> list[torch.Tensor]:
-        scores = self.process_batch(sentences)
+        if batch_size is not None and batch_size <= 0:
+            raise ValueError("batch_size must be positive")
+        if len(sentences) == 0:
+            return []
+        if batch_size is None:
+            return self.process_batch(sentences)
+
+        # Bound prompt construction as well as the inputs passed to vLLM.
+        scores = []
+        for start in range(0, len(sentences), batch_size):
+            scores.extend(self.process_batch(sentences[start:start + batch_size]))
         return scores
 
     def stop(self):
