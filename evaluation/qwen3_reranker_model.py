@@ -66,7 +66,10 @@ class Qwen3RerankerInferenceModel(CrossEncoder):
         messages =  self.tokenizer.apply_chat_template(
             messages, tokenize=True, add_generation_prompt=False, enable_thinking=False
         )
-        messages = [ele[:self.max_length] + self.suffix_tokens for ele in messages]
+        prompt_budget = self.max_length - len(self.suffix_tokens)
+        if prompt_budget < 0:
+            raise ValueError("max_length is too small for the reranker suffix")
+        messages = [ele[:prompt_budget] + self.suffix_tokens for ele in messages]
         messages = [TokensPrompt(prompt_token_ids=ele) for ele in messages]
         outputs = self.lm.generate(messages, self.sampling_params, use_tqdm=False)
         scores = []
